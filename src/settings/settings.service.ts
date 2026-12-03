@@ -27,7 +27,7 @@ export class SettingsService {
     const created = this.repo.create({
       siteName: 'Rindra Léon — Portfolio',
       siteTagline: 'Développeur Frontend & Full-stack',
-      siteUrl: 'https://rindraleon.dev',
+      siteUrl: 'https://rindra-leon.vercel.app',
       accentColor: '#22c55e',
       seoTitle: 'Rindra Léon — Développeur Frontend & Full-stack | Portfolio',
       seoDescription:
@@ -42,7 +42,7 @@ export class SettingsService {
         'Flutter',
         'Madagascar',
       ],
-      canonicalUrl: 'https://rindraleon.dev/',
+      canonicalUrl: 'https://rindra-leon.vercel.app/',
       footerText: '© Rindra Léon. Conçu et développé avec passion à Madagascar.',
     });
     return this.repo.save(created);

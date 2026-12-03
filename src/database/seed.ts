@@ -667,7 +667,7 @@ async function seed(): Promise<void> {
         availabilityText: 'Disponible pour de nouveaux projets',
         githubUrl: 'https://github.com/rindraleon',
         linkedinUrl: 'https://linkedin.com/in/rindraleon',
-        websiteUrl: 'https://rindraleon.dev',
+        websiteUrl: 'https://rindra-leon.vercel.app',
         heroStats: [
           { value: '15+', label: 'Projets GitHub' },
           { value: '3+', label: "Années d'Expérience" },
@@ -775,7 +775,7 @@ async function seed(): Promise<void> {
       settingRepo.create({
         siteName: 'Rindra Léon — Portfolio',
         siteTagline: 'Développeur Frontend & Full-stack',
-        siteUrl: 'https://rindraleon.dev',
+        siteUrl: 'https://rindra-leon.vercel.app',
         accentColor: '#22c55e',
         maintenanceMode: false,
         showTestimonials: true,
@@ -797,8 +797,8 @@ async function seed(): Promise<void> {
           'Flutter',
           'Madagascar',
         ],
-        ogImageUrl: 'https://rindraleon.dev/og-image.jpg',
-        canonicalUrl: 'https://rindraleon.dev/',
+        ogImageUrl: 'https://rindra-leon.vercel.app/og-image.jpg',
+        canonicalUrl: 'https://rindra-leon.vercel.app/',
         robotsIndex: true,
         robotsFollow: true,
         footerText: '© Rindra Léon — Développeur Frontend & Full-stack basé à Madagascar.',

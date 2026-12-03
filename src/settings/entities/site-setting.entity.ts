@@ -17,7 +17,7 @@ export class SiteSetting {
   @Column({ name: 'site_tagline', length: 220, default: 'Développeur Frontend & Full-stack' })
   siteTagline: string;
 
-  @Column({ name: 'site_url', length: 255, default: 'https://rindraleon.dev' })
+  @Column({ name: 'site_url', length: 255, default: 'https://rindra-leon.vercel.app' })
   siteUrl: string;
 
   @Column({ name: 'accent_color', length: 30, default: '#22c55e' })
