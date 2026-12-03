@@ -4,8 +4,8 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { Client as MinioClient } from 'minio';
-import sharp from 'sharp';
 import { MediaFolder } from '../enums/domain.enums';
+import { ImageCompressorService } from './image-compressor.service';
 
 export interface StoredFileResult {
   key: string;
@@ -14,6 +14,8 @@ export interface StoredFileResult {
   originalName: string;
   mimeType: string;
   size: number;
+  originalSize?: number;
+  compressionRatio?: number;
   width?: number;
   height?: number;
   driver: 'minio' | 'local';
@@ -21,15 +23,6 @@ export interface StoredFileResult {
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
 const DOCUMENT_MIMES = new Set(['application/pdf']);
-
-const PRESET_WIDTHS: Record<MediaFolder, number> = {
-  [MediaFolder.PROJECTS]: 1600,
-  [MediaFolder.GALLERY]: 1600,
-  [MediaFolder.PROFILE]: 900,
-  [MediaFolder.LOGOS]: 512,
-  [MediaFolder.CV]: 0,
-  [MediaFolder.GENERAL]: 1600,
-};
 
 function detectMagicMime(buffer: Buffer): string | null {
   if (buffer.length < 4) return null;
@@ -58,7 +51,10 @@ export class StorageService implements OnModuleInit {
   private readonly appUrl: string;
   private minioClient: MinioClient | null = null;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly imageCompressor: ImageCompressorService,
+  ) {
     const requestedDriver = this.configService.get<string>('STORAGE_DRIVER', 'minio').toLowerCase();
     this.driver = requestedDriver === 'local' ? 'local' : 'minio';
     this.bucket = this.configService.get<string>('MINIO_BUCKET', 'portfolio-media');
@@ -165,29 +161,18 @@ export class StorageService implements OnModuleInit {
     let extension = isPdf ? 'pdf' : 'webp';
     let width: number | undefined;
     let height: number | undefined;
+    let originalSize = file.buffer.length;
+    let compressionRatio: number | undefined;
 
     if (isImage) {
-      try {
-        const maxWidth = PRESET_WIDTHS[folder] || 1600;
-        const pipeline = sharp(file.buffer, { failOn: 'error' }).rotate();
-        const metadata = await pipeline.metadata();
-
-        if (metadata.width && metadata.width > maxWidth) {
-          pipeline.resize({ width: maxWidth, withoutEnlargement: true });
-        }
-
-        const optimized = await pipeline.webp({ quality: 82, effort: 4 }).toBuffer({
-          resolveWithObject: true,
-        });
-
-        finalBuffer = optimized.data;
-        finalMime = 'image/webp';
-        extension = 'webp';
-        width = optimized.info.width;
-        height = optimized.info.height;
-      } catch {
-        throw new BadRequestException('Impossible de traiter l’image (fichier corrompu).');
-      }
+      const compressed = await this.imageCompressor.compress(file.buffer, folder, detectedMime);
+      finalBuffer = compressed.buffer;
+      finalMime = compressed.mimeType;
+      extension = compressed.extension;
+      width = compressed.width;
+      height = compressed.height;
+      originalSize = compressed.originalSize;
+      compressionRatio = compressed.compressionRatio;
     }
 
     const id = randomUUID();
@@ -205,6 +190,8 @@ export class StorageService implements OnModuleInit {
         originalName: file.originalname,
         mimeType: finalMime,
         size: finalBuffer.length,
+        originalSize,
+        compressionRatio,
         width,
         height,
         driver: 'minio',
@@ -222,6 +209,8 @@ export class StorageService implements OnModuleInit {
       originalName: file.originalname,
       mimeType: finalMime,
       size: finalBuffer.length,
+      originalSize,
+      compressionRatio,
       width,
       height,
       driver: 'local',

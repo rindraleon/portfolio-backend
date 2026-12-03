@@ -43,12 +43,17 @@ export class MediaService {
 
     const saved = await this.repo.save(media);
 
+    const compressionInfo =
+      stored.compressionRatio !== undefined
+        ? `, -${stored.compressionRatio}% (${stored.originalSize} → ${stored.size} o)`
+        : '';
+
     await this.activityLogs.log({
       user: actor,
       action: 'UPLOAD',
       entityType: 'MEDIA',
       entityId: saved.id,
-      description: `Upload média "${saved.originalName}" (${saved.folder}, ${saved.mimeType})`,
+      description: `Upload média "${saved.originalName}" (${saved.folder}, ${saved.mimeType}${compressionInfo})`,
     });
 
     return saved;
