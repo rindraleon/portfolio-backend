@@ -114,6 +114,29 @@ export class UsersService {
     await this.repo.update(userId, { refreshTokenHash: hash });
   }
 
+  async setPasswordResetToken(
+    userId: string,
+    tokenHash: string | null,
+    expiresAt: Date | null,
+  ): Promise<void> {
+    await this.repo.update(userId, {
+      resetPasswordTokenHash: tokenHash,
+      resetPasswordExpiresAt: expiresAt,
+    });
+  }
+
+  async findByResetTokenHash(tokenHash: string): Promise<User | null> {
+    return this.repo
+      .createQueryBuilder('user')
+      .addSelect([
+        'user.passwordHash',
+        'user.resetPasswordTokenHash',
+        'user.resetPasswordExpiresAt',
+      ])
+      .where('user.resetPasswordTokenHash = :tokenHash', { tokenHash })
+      .getOne();
+  }
+
   async markLastLogin(userId: string): Promise<void> {
     await this.repo.update(userId, { lastLoginAt: new Date() });
   }

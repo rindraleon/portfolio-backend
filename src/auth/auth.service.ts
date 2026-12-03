@@ -1,12 +1,14 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 import { AuthenticatedUser } from '../common/interfaces/api-response.interface';
+import { MailService } from '../mail/mail.service';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { ChangePasswordDto, LoginDto } from './dto/auth.dto';
+import { ChangePasswordDto, ForgotPasswordDto, LoginDto, ResetPasswordDto } from './dto/auth.dto';
 import { JwtPayload } from './jwt.strategy';
 
 export interface AuthTokensResponse {
@@ -15,8 +17,16 @@ export interface AuthTokensResponse {
   user: AuthenticatedUser;
 }
 
+export interface ForgotPasswordResponse {
+  message: string;
+  devResetUrl?: string;
+}
+
+const RESET_TOKEN_TTL_MINUTES = 30;
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly jwtSecret: string;
   private readonly jwtExpiresIn: string;
   private readonly refreshSecret: string;
@@ -27,6 +37,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly activityLogs: ActivityLogsService,
+    private readonly mailService: MailService,
   ) {
     this.jwtSecret = this.configService.get<string>(
       'JWT_SECRET',
@@ -134,6 +145,132 @@ export class AuthService {
     });
 
     return { updated: true };
+  }
+
+  async forgotPassword(
+    dto: ForgotPasswordDto,
+    ipAddress?: string,
+    requestOrigin?: string,
+  ): Promise<ForgotPasswordResponse> {
+    const genericMessage =
+      'Si un compte actif correspond à cette adresse email, un lien de réinitialisation vient d’être envoyé.';
+    const user = await this.usersService.findByEmailWithSecrets(dto.email.trim());
+
+    if (!user || !user.isActive) {
+      return { message: genericMessage };
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = this.hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000);
+
+    await this.usersService.setPasswordResetToken(user.id, tokenHash, expiresAt);
+
+    const baseUrl = this.resolveBackofficeBaseUrl(requestOrigin);
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+    const mailPayload = this.mailService.buildPasswordResetEmail({
+      name: user.fullName || user.email,
+      email: user.email,
+      resetUrl,
+      expiresMinutes: RESET_TOKEN_TTL_MINUTES,
+    });
+    const mailResult = await this.mailService.sendWithRetry(mailPayload);
+
+    await this.activityLogs.log({
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+      },
+      action: 'FORGOT_PASSWORD',
+      entityType: 'AUTH',
+      entityId: user.id,
+      description: `Demande de réinitialisation de mot de passe pour ${user.email}`,
+      ipAddress: ipAddress ?? null,
+    });
+
+    const isProduction = this.configService.get<string>('NODE_ENV', 'development') === 'production';
+    if (!mailResult.success && !isProduction) {
+      this.logger.warn(
+        `SMTP inactif (dev) — lien de réinitialisation pour ${user.email} : ${resetUrl}`,
+      );
+      return {
+        message: genericMessage,
+        devResetUrl: resetUrl,
+      };
+    }
+
+    return { message: genericMessage };
+  }
+
+  async resetPassword(dto: ResetPasswordDto, ipAddress?: string): Promise<{ reset: boolean }> {
+    const tokenHash = this.hashResetToken(dto.token.trim());
+    const user = await this.usersService.findByResetTokenHash(tokenHash);
+
+    if (
+      !user ||
+      !user.isActive ||
+      !user.resetPasswordExpiresAt ||
+      user.resetPasswordExpiresAt.getTime() < Date.now()
+    ) {
+      throw new BadRequestException('Lien de réinitialisation invalide ou expiré.');
+    }
+
+    const newHash = await bcrypt.hash(dto.newPassword, 12);
+    await this.usersService.updatePassword(user.id, newHash);
+    await this.usersService.setPasswordResetToken(user.id, null, null);
+    await this.usersService.setRefreshTokenHash(user.id, null);
+
+    await this.activityLogs.log({
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+      },
+      action: 'RESET_PASSWORD',
+      entityType: 'AUTH',
+      entityId: user.id,
+      description: `Réinitialisation de mot de passe confirmée pour ${user.email}`,
+      ipAddress: ipAddress ?? null,
+    });
+
+    return { reset: true };
+  }
+
+  private hashResetToken(rawToken: string): string {
+    return crypto.createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  private resolveBackofficeBaseUrl(requestOrigin?: string): string {
+    const configured = this.configService
+      .get<string>('BACKOFFICE_URL', 'http://localhost:5173')
+      .replace(/\/$/, '');
+
+    if (!requestOrigin) {
+      return configured;
+    }
+
+    try {
+      const parsed = new URL(requestOrigin);
+      const allowedOrigins = this.configService
+        .get<string>('CORS_ORIGINS', 'http://localhost:3000,http://localhost:5173')
+        .split(',')
+        .map((item) => item.trim().replace(/\/$/, ''))
+        .filter(Boolean);
+
+      const normalized = `${parsed.protocol}//${parsed.host}`;
+      const isSandboxPreview = parsed.hostname.endsWith('.e2b.app');
+      if (allowedOrigins.includes(normalized) || isSandboxPreview) {
+        return normalized;
+      }
+    } catch {
+      return configured;
+    }
+
+    return configured;
   }
 
   private async issueTokens(user: User): Promise<AuthTokensResponse> {

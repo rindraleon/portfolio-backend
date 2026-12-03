@@ -7,7 +7,13 @@ import { API_BEARER_AUTH_NAME } from '../common/constants/api.constants';
 import { ApiMessage, CurrentUser, Public } from '../common/decorators/common.decorators';
 import { AuthenticatedUser } from '../common/interfaces/api-response.interface';
 import { AuthService } from './auth.service';
-import { ChangePasswordDto, LoginDto, RefreshTokenDto } from './dto/auth.dto';
+import {
+  ChangePasswordDto,
+  ForgotPasswordDto,
+  LoginDto,
+  RefreshTokenDto,
+  ResetPasswordDto,
+} from './dto/auth.dto';
 
 const REFRESH_COOKIE_NAME = 'refresh_token';
 
@@ -40,6 +46,32 @@ export class AuthController {
       accessToken: result.accessToken,
       user: result.user,
     };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiMessage('Demande traitée')
+  @ApiOperation({ summary: 'Demander un lien de réinitialisation de mot de passe par email' })
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    const originHeader =
+      typeof req.headers.origin === 'string'
+        ? req.headers.origin
+        : typeof req.headers.referer === 'string'
+          ? req.headers.referer
+          : undefined;
+    return this.authService.forgotPassword(dto, req.ip, originHeader);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiMessage('Mot de passe réinitialisé avec succès')
+  @ApiOperation({ summary: 'Réinitialiser le mot de passe à l’aide d’un jeton valide' })
+  async resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request) {
+    return this.authService.resetPassword(dto, req.ip);
   }
 
   @Public()

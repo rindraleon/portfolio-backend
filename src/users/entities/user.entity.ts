@@ -30,6 +30,12 @@ export class User {
   @Column({ name: 'refresh_token_hash', type: 'text', nullable: true, select: false })
   refreshTokenHash: string | null;
 
+  @Column({ name: 'reset_password_token_hash', type: 'text', nullable: true, select: false })
+  resetPasswordTokenHash: string | null;
+
+  @Column({ name: 'reset_password_expires_at', type: 'timestamptz', nullable: true, select: false })
+  resetPasswordExpiresAt: Date | null;
+
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
   lastLoginAt: Date | null;
 

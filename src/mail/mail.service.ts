@@ -187,6 +187,32 @@ export class MailService {
     };
   }
 
+  buildPasswordResetEmail(data: {
+    name: string;
+    email: string;
+    resetUrl: string;
+    expiresMinutes: number;
+  }): SendMailPayload {
+    return {
+      to: data.email,
+      subject: 'Réinitialisation de votre mot de passe — Back-office Portfolio',
+      text: `Bonjour ${data.name},\n\nUne demande de réinitialisation de mot de passe a été effectuée pour votre compte administrateur.\n\nCliquez sur ce lien (valide ${data.expiresMinutes} minutes) :\n${data.resetUrl}\n\nSi vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email.`,
+      html: `
+        <div style="font-family:Inter,Arial,sans-serif;background:#0a0a0a;color:#e5e2e1;padding:32px;border-radius:12px;">
+          <p style="font-size:12px;text-transform:uppercase;letter-spacing:0.15em;color:#4ade80;margin:0 0 12px;">Sécurité Back-office</p>
+          <h2 style="color:#ffffff;margin:0 0 14px;">Réinitialisation du mot de passe</h2>
+          <p style="line-height:1.6;color:#a1a1aa;">Bonjour ${this.escapeHtml(data.name)}, utilisez le bouton ci-dessous pour définir un nouveau mot de passe. Ce lien expire dans <strong style="color:#ffffff;">${data.expiresMinutes} minutes</strong>.</p>
+          <p style="margin:24px 0;">
+            <a href="${this.escapeHtml(data.resetUrl)}" style="display:inline-block;background:#22c55e;color:#08090a;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:10px;">
+              Réinitialiser mon mot de passe
+            </a>
+          </p>
+          <p style="font-size:12px;color:#71717a;word-break:break-all;">Lien direct : ${this.escapeHtml(data.resetUrl)}</p>
+        </div>
+      `,
+    };
+  }
+
   private escapeHtml(value: string): string {
     return value
       .replace(/&/g, '&amp;')
