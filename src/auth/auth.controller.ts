@@ -1,0 +1,109 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Req, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { API_BEARER_AUTH_NAME } from '../common/constants/api.constants';
+import { ApiMessage, CurrentUser, Public } from '../common/decorators/common.decorators';
+import { AuthenticatedUser } from '../common/interfaces/api-response.interface';
+import { AuthService } from './auth.service';
+import { ChangePasswordDto, LoginDto, RefreshTokenDto } from './dto/auth.dto';
+
+const REFRESH_COOKIE_NAME = 'refresh_token';
+
+@ApiTags('Auth')
+@Controller({ path: 'auth', version: '1' })
+export class AuthController {
+  private readonly cookieSecure: boolean;
+
+  constructor(
+    private readonly authService: AuthService,
+    configService: ConfigService,
+  ) {
+    this.cookieSecure = configService.get<string>('COOKIE_SECURE', 'false') === 'true';
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiMessage('Connexion réussie')
+  @ApiOperation({ summary: 'Authentifier un utilisateur et émettre JWT + Refresh Token' })
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.login(dto, req.ip);
+    this.setRefreshCookie(res, result.refreshToken);
+    return {
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiMessage('Session rafraîchie avec succès')
+  @ApiOperation({ summary: 'Rafraîchir le jeton d’accès via Refresh Token' })
+  async refresh(
+    @Body() dto: RefreshTokenDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
+    const token = cookies[REFRESH_COOKIE_NAME] || dto.refreshToken || '';
+    const result = await this.authService.refresh(token);
+    this.setRefreshCookie(res, result.refreshToken);
+    return {
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth(API_BEARER_AUTH_NAME)
+  @ApiMessage('Déconnexion effectuée')
+  @ApiOperation({ summary: 'Révoquer le refresh token et fermer la session' })
+  async logout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.cookieSecure,
+      path: '/',
+    });
+    return this.authService.logout(user, req.ip);
+  }
+
+  @Get('me')
+  @ApiBearerAuth(API_BEARER_AUTH_NAME)
+  @ApiOperation({ summary: 'Récupérer les informations de l’utilisateur connecté' })
+  me(@CurrentUser() user: AuthenticatedUser) {
+    return user;
+  }
+
+  @Patch('change-password')
+  @ApiBearerAuth(API_BEARER_AUTH_NAME)
+  @ApiMessage('Mot de passe mis à jour avec succès')
+  @ApiOperation({ summary: 'Modifier le mot de passe de l’utilisateur courant' })
+  changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(user, dto);
+  }
+
+  private setRefreshCookie(res: Response, token: string): void {
+    res.cookie(REFRESH_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.cookieSecure,
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+  }
+}
