@@ -55,12 +55,12 @@ export class AuthController {
   @ApiMessage('Demande traitée')
   @ApiOperation({ summary: 'Demander un lien de réinitialisation de mot de passe par email' })
   async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
-    const originHeader =
-      typeof req.headers.origin === 'string'
-        ? req.headers.origin
-        : typeof req.headers.referer === 'string'
-          ? req.headers.referer
-          : undefined;
+    let originHeader: string | undefined;
+    if (typeof req.headers.origin === 'string') {
+      originHeader = req.headers.origin;
+    } else if (typeof req.headers.referer === 'string') {
+      originHeader = req.headers.referer;
+    }
     return this.authService.forgotPassword(dto, req.ip, originHeader);
   }
 

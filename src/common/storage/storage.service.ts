@@ -49,7 +49,7 @@ export class StorageService implements OnModuleInit {
   private readonly publicUrl: string;
   private readonly localRoot: string;
   private readonly appUrl: string;
-  private minioClient: MinioClient | null = null;
+  private readonly minioClient: MinioClient | null = null;
 
   constructor(
     private readonly configService: ConfigService,
@@ -239,12 +239,14 @@ export class StorageService implements OnModuleInit {
       throw new BadRequestException('Chemin de fichier invalide.');
     }
     const buffer = await fs.readFile(fullPath);
-    const mimeType = normalized.endsWith('.pdf')
-      ? 'application/pdf'
-      : normalized.endsWith('.webp')
-        ? 'image/webp'
-        : 'application/octet-stream';
+    const mimeType = this.resolveLocalMimeType(normalized);
     return { buffer, mimeType };
+  }
+
+  private resolveLocalMimeType(filename: string): string {
+    if (filename.endsWith('.pdf')) return 'application/pdf';
+    if (filename.endsWith('.webp')) return 'image/webp';
+    return 'application/octet-stream';
   }
 
   async deleteFile(key: string): Promise<void> {
