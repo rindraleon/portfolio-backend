@@ -3,7 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { Readable } from 'stream';
 import { Client as MinioClient } from 'minio';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { MediaFolder } from '../enums/domain.enums';
 import { ImageCompressorService } from './image-compressor.service';
 
@@ -18,7 +26,7 @@ export interface StoredFileResult {
   compressionRatio?: number;
   width?: number;
   height?: number;
-  driver: 'minio' | 'local';
+  driver: 'minio' | 'local' | 's3';
 }
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
@@ -44,22 +52,27 @@ function detectMagicMime(buffer: Buffer): string | null {
 @Injectable()
 export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
-  private readonly driver: 'minio' | 'local';
+  private readonly driver: 'minio' | 'local' | 's3';
   private readonly bucket: string;
   private readonly publicUrl: string;
   private readonly localRoot: string;
   private readonly appUrl: string;
   private readonly minioClient: MinioClient | null = null;
+  private readonly s3Client: S3Client | null = null;
 
   constructor(
     private readonly configService: ConfigService,
     private readonly imageCompressor: ImageCompressorService,
   ) {
     const requestedDriver = this.configService.get<string>('STORAGE_DRIVER', 'minio').toLowerCase();
-    this.driver = requestedDriver === 'local' ? 'local' : 'minio';
-    this.bucket = this.configService.get<string>('MINIO_BUCKET', 'portfolio-media');
+    this.driver = requestedDriver === 'local' ? 'local' : requestedDriver === 's3' ? 's3' : 'minio';
+    this.bucket = this.configService.get<string>(
+      this.driver === 's3' ? 'S3_BUCKET' : 'MINIO_BUCKET',
+      this.driver === 's3' ? 'assets' : 'portfolio-media',
+    );
+    const defaultPublicUrl = this.driver === 's3' ? '' : `http://localhost:9000/${this.bucket}`;
     this.publicUrl = this.configService
-      .get<string>('MINIO_PUBLIC_URL', `http://localhost:9000/${this.bucket}`)
+      .get<string>(this.driver === 's3' ? 'S3_PUBLIC_URL' : 'MINIO_PUBLIC_URL', defaultPublicUrl)
       .replace(/\/$/, '');
     this.appUrl = this.configService
       .get<string>('APP_URL', 'http://localhost:4000')
@@ -78,11 +91,35 @@ export class StorageService implements OnModuleInit {
         secretKey: this.configService.get<string>('MINIO_SECRET_KEY', 'minioadmin123'),
       });
     }
+
+    if (this.driver === 's3') {
+      this.s3Client = new S3Client({
+        forcePathStyle: this.configService.get<string>('S3_FORCE_PATH_STYLE', 'true') === 'true',
+        ...(this.configService.get<string>('AWS_ENDPOINT_URL_S3')
+          ? { endpoint: this.configService.get<string>('AWS_ENDPOINT_URL_S3') }
+          : {}),
+        ...(this.configService.get<string>('AWS_REGION')
+          ? { region: this.configService.get<string>('AWS_REGION') }
+          : {}),
+      });
+    }
   }
 
   async onModuleInit(): Promise<void> {
     if (this.driver === 'local') {
       await fs.mkdir(this.localRoot, { recursive: true });
+      return;
+    }
+
+    if (this.driver === 's3') {
+      if (!this.s3Client) return;
+      try {
+        await this.s3Client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      } catch (error) {
+        this.logger.warn(
+          `S3 non joignable au démarrage (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      }
       return;
     }
 
@@ -112,7 +149,7 @@ export class StorageService implements OnModuleInit {
     }
   }
 
-  getDriver(): 'minio' | 'local' {
+  getDriver(): 'minio' | 'local' | 's3' {
     return this.driver;
   }
 
@@ -122,13 +159,17 @@ export class StorageService implements OnModuleInit {
       return { status: 'up', driver: 'local' };
     }
     try {
+      if (this.driver === 's3' && this.s3Client) {
+        await this.s3Client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+        return { status: 'up', driver: 's3' };
+      }
       if (this.minioClient) {
         await this.minioClient.bucketExists(this.bucket);
         return { status: 'up', driver: 'minio' };
       }
-      return { status: 'degraded', driver: 'minio' };
+      return { status: 'degraded', driver: this.driver };
     } catch {
-      return { status: 'degraded', driver: 'minio' };
+      return { status: 'degraded', driver: this.driver };
     }
   }
 
@@ -179,6 +220,32 @@ export class StorageService implements OnModuleInit {
     const safeFilename = `${id}.${extension}`;
     const key = `${folder}/${safeFilename}`;
 
+    if (this.driver === 's3' && this.s3Client) {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: finalBuffer,
+          ContentType: finalMime,
+        }),
+      );
+      return {
+        key,
+        url: this.publicUrl
+          ? `${this.publicUrl}/${key}`
+          : `${this.appUrl}/api/v1/media/files/${key}`,
+        filename: safeFilename,
+        originalName: file.originalname,
+        mimeType: finalMime,
+        size: finalBuffer.length,
+        originalSize,
+        compressionRatio,
+        width,
+        height,
+        driver: 's3',
+      };
+    }
+
     if (this.driver === 'minio' && this.minioClient) {
       await this.minioClient.putObject(this.bucket, key, finalBuffer, finalBuffer.length, {
         'Content-Type': finalMime,
@@ -220,6 +287,23 @@ export class StorageService implements OnModuleInit {
   async getFileBuffer(key: string): Promise<{ buffer: Buffer; mimeType: string }> {
     const normalized = path.posix.normalize(key).replace(/^(\.\.[/\\])+/, '');
 
+    if (this.driver === 's3' && this.s3Client) {
+      const result = await this.s3Client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: normalized }),
+      );
+      if (!result.Body) {
+        throw new BadRequestException('Fichier introuvable.');
+      }
+      const buffer =
+        result.Body instanceof Readable
+          ? await this.streamToBuffer(result.Body)
+          : Buffer.from(await result.Body.transformToByteArray());
+      return {
+        buffer,
+        mimeType: result.ContentType ?? 'application/octet-stream',
+      };
+    }
+
     if (this.driver === 'minio' && this.minioClient) {
       const stream = await this.minioClient.getObject(this.bucket, normalized);
       const chunks: Buffer[] = [];
@@ -249,8 +333,27 @@ export class StorageService implements OnModuleInit {
     return 'application/octet-stream';
   }
 
+  private async streamToBuffer(stream: Readable): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    }
+    return Buffer.concat(chunks);
+  }
+
   async deleteFile(key: string): Promise<void> {
     const normalized = path.posix.normalize(key).replace(/^(\.\.[/\\])+/, '');
+    if (this.driver === 's3' && this.s3Client) {
+      try {
+        await this.s3Client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: normalized }));
+      } catch (error) {
+        this.logger.warn(
+          `Suppression S3 impossible pour ${normalized}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
+    }
+
     if (this.driver === 'minio' && this.minioClient) {
       try {
         await this.minioClient.removeObject(this.bucket, normalized);

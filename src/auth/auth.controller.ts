@@ -107,7 +107,7 @@ export class AuthController {
   ) {
     res.clearCookie(REFRESH_COOKIE_NAME, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: this.cookieSecure ? 'none' : 'lax',
       secure: this.cookieSecure,
       path: '/',
     });
@@ -132,7 +132,7 @@ export class AuthController {
   private setRefreshCookie(res: Response, token: string): void {
     res.cookie(REFRESH_COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: this.cookieSecure ? 'none' : 'lax',
       secure: this.cookieSecure,
       path: '/',
       maxAge: 7 * 24 * 60 * 60 * 1000,

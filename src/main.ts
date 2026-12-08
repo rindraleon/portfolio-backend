@@ -71,7 +71,11 @@ async function bootstrap(): Promise<void> {
         ...corsOrigins,
       ]);
       try {
-        if (allowed.has(origin) || /\.e2b\.app$/.test(new URL(origin).hostname)) {
+        if (
+          allowed.has(origin) ||
+          /\.e2b\.app$/.test(new URL(origin).hostname) ||
+          /\.vercel\.app$/.test(new URL(origin).hostname)
+        ) {
           callback(null, true);
           return;
         }
