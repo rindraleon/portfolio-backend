@@ -1,16 +1,23 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
 import { MediaFolder } from '../common/enums/domain.enums';
 import { AuthenticatedUser, PaginatedData } from '../common/interfaces/api-response.interface';
-import { StorageService } from '../common/storage/storage.service';
+import { isStorageNotFoundError, StorageService } from '../common/storage/storage.service';
 import { buildPaginatedData } from '../common/utils/helpers.util';
 import { QueryMediaDto } from './dto/media.dto';
 import { MediaFile } from './entities/media-file.entity';
 
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
   constructor(
     @InjectRepository(MediaFile)
     private readonly repo: Repository<MediaFile>,
@@ -88,11 +95,24 @@ export class MediaService {
   }
 
   async getFileStream(folder: string, filename: string) {
+    if (
+      !Object.values(MediaFolder).includes(folder as MediaFolder) ||
+      !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(filename)
+    ) {
+      throw new BadRequestException('Chemin de fichier invalide.');
+    }
     const key = `${folder}/${filename}`;
     try {
-      return await this.storageService.getFileBuffer(key);
-    } catch {
-      throw new NotFoundException('Fichier introuvable.');
+      return await this.storageService.getFileStream(key);
+    } catch (error) {
+      if (isStorageNotFoundError(error) || (error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new NotFoundException('Fichier introuvable.');
+      }
+      this.logger.error(
+        `Lecture du média ${key} impossible`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new ServiceUnavailableException('Stockage média indisponible.');
     }
   }
 

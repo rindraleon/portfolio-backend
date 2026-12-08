@@ -93,7 +93,7 @@ Une fois démarré :
 
 ## Déploiement en production
 
-1. Définir `NODE_ENV=production`, `COOKIE_SECURE=true`, `STORAGE_DRIVER=minio`, des secrets JWT aléatoires (≥ 32 caractères) et des identifiants PostgreSQL/SMTP/MinIO dédiés.
+1. Définir `NODE_ENV=production`, `COOKIE_SECURE=true`, des secrets JWT aléatoires (≥ 32 caractères) et les identifiants PostgreSQL/SMTP. Pour un stockage AWS S3, configurer `STORAGE_DRIVER=s3`, `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` et `AWS_SECRET_ACCESS_KEY`. Ajouter `AWS_ENDPOINT_URL_S3` uniquement pour un fournisseur compatible S3. `S3_PUBLIC_URL` est facultatif : le laisser vide permet de servir les fichiers via l’API, sans rendre le bucket public. Pour MinIO, configurer `STORAGE_DRIVER=minio` et les variables `MINIO_*`.
 2. Exécuter `npm run migration:run` avant le démarrage du conteneur.
 3. Créer le premier administrateur sans passer par le seed :
    - depuis les sources : `npm run create-admin`
