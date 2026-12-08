@@ -45,6 +45,10 @@ export class UsersService {
     return user;
   }
 
+  async count(): Promise<number> {
+    return this.repo.count();
+  }
+
   async findByEmailWithSecrets(email: string): Promise<User | null> {
     return this.repo
       .createQueryBuilder('user')

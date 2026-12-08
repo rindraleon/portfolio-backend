@@ -1,14 +1,15 @@
-import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { ActivityLogsService } from '../activity-logs/activity-logs.service';
+import { UserRole } from '../common/enums/domain.enums';
 import { AuthenticatedUser } from '../common/interfaces/api-response.interface';
 import { MailService } from '../mail/mail.service';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { ChangePasswordDto, ForgotPasswordDto, LoginDto, ResetPasswordDto } from './dto/auth.dto';
+import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto } from './dto/auth.dto';
 import { JwtPayload } from './jwt.strategy';
 
 export interface AuthTokensResponse {
@@ -75,6 +76,39 @@ export class AuthService {
     });
 
     return tokens;
+  }
+
+  async register(dto: RegisterDto, ipAddress?: string): Promise<AuthTokensResponse> {
+    const existingCount = await this.usersService.count();
+    if (existingCount > 0) {
+      throw new ForbiddenException('Un compte administrateur existe déjà. Connectez-vous.');
+    }
+
+    const user = await this.usersService.create({
+      email: dto.email,
+      fullName: dto.fullName,
+      password: dto.password,
+      role: UserRole.ADMIN,
+    });
+
+    const tokens = await this.issueTokens(user);
+    await this.usersService.markLastLogin(user.id);
+
+    await this.activityLogs.log({
+      user: tokens.user,
+      action: 'REGISTER',
+      entityType: 'AUTH',
+      entityId: user.id,
+      description: `Création du compte administrateur initial ${user.email}`,
+      ipAddress: ipAddress ?? null,
+    });
+
+    return tokens;
+  }
+
+  async adminExists(): Promise<{ exists: boolean }> {
+    const count = await this.usersService.count();
+    return { exists: count > 0 };
   }
 
   async refresh(refreshToken: string): Promise<AuthTokensResponse> {
@@ -191,15 +225,16 @@ export class AuthService {
       ipAddress: ipAddress ?? null,
     });
 
-    const isProduction = this.configService.get<string>('NODE_ENV', 'development') === 'production';
-    if (!mailResult.success && !isProduction) {
-      this.logger.warn(
-        `SMTP inactif (dev) — lien de réinitialisation pour ${user.email} : ${resetUrl}`,
+    if (!mailResult.success) {
+      this.logger.warn(`Envoi du mail de réinitialisation échoué pour ${user.email}: ${mailResult.error ?? 'inconnu'}`);
+      const isProduction = this.configService.get<string>('NODE_ENV', 'development') === 'production';
+      if (!isProduction) {
+        this.logger.warn(`SMTP inactif (dev) — lien de réinitialisation pour ${user.email} : ${resetUrl}`);
+        return { message: genericMessage, devResetUrl: resetUrl };
+      }
+      throw new BadRequestException(
+        "Impossible d'envoyer l'email de réinitialisation pour le moment. Réessayez plus tard.",
       );
-      return {
-        message: genericMessage,
-        devResetUrl: resetUrl,
-      };
     }
 
     return { message: genericMessage };
@@ -255,15 +290,24 @@ export class AuthService {
 
     try {
       const parsed = new URL(requestOrigin);
+      const normalized = `${parsed.protocol}//${parsed.host}`;
       const allowedOrigins = this.configService
         .get<string>('CORS_ORIGINS', 'http://localhost:3000,http://localhost:5173')
         .split(',')
-        .map((item) => item.trim().replace(/\/$/, ''))
-        .filter(Boolean);
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map((item) => {
+          try {
+            const u = new URL(item);
+            return `${u.protocol}//${u.host}`;
+          } catch {
+            return item.replace(/\/$/, '');
+          }
+        });
 
-      const normalized = `${parsed.protocol}//${parsed.host}`;
       const isSandboxPreview = parsed.hostname.endsWith('.e2b.app');
-      if (allowedOrigins.includes(normalized) || isSandboxPreview) {
+      const isVercelPreview = parsed.hostname.endsWith('.vercel.app');
+      if (allowedOrigins.includes(normalized) || isSandboxPreview || isVercelPreview) {
         return normalized;
       }
     } catch {

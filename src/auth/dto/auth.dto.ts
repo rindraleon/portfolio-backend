@@ -12,6 +12,22 @@ export class LoginDto {
   password: string;
 }
 
+export class RegisterDto {
+  @ApiProperty({ example: 'Rindra Léon' })
+  @IsString()
+  @MinLength(2)
+  fullName: string;
+
+  @ApiProperty({ example: 'admin@rindraleon.dev' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ minLength: 8 })
+  @IsString()
+  @MinLength(8)
+  password: string;
+}
+
 export class RefreshTokenDto {
   @ApiPropertyOptional({
     description: 'Jeton de rafraîchissement si non transmis via cookie HttpOnly',

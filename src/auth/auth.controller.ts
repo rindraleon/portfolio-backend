@@ -12,6 +12,7 @@ import {
   ForgotPasswordDto,
   LoginDto,
   RefreshTokenDto,
+  RegisterDto,
   ResetPasswordDto,
 } from './dto/auth.dto';
 
@@ -41,6 +42,33 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login(dto, req.ip);
+    this.setRefreshCookie(res, result.refreshToken);
+    return {
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
+
+  @Public()
+  @Get('admin-exists')
+  @ApiMessage('Statut administrateur')
+  @ApiOperation({ summary: 'Vérifier si un compte administrateur existe déjà' })
+  adminExists() {
+    return this.authService.adminExists();
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiMessage('Compte administrateur créé')
+  @ApiOperation({ summary: 'Créer le premier compte administrateur (uniquement si aucun utilisateur)' })
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(dto, req.ip);
     this.setRefreshCookie(res, result.refreshToken);
     return {
       accessToken: result.accessToken,
