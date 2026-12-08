@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DATABASE_MIGRATIONS } from './migrations';
 
 @Module({
   imports: [
@@ -19,9 +20,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
             ? { rejectUnauthorized: false }
             : false,
         autoLoadEntities: true,
-        // Ne jamais utiliser synchronize en production : migrations TypeORM obligatoires.
+        migrations: DATABASE_MIGRATIONS,
         synchronize: false,
-        migrationsRun: false,
+        migrationsRun: configService.get<string>('POSTGRES_MIGRATIONS_RUN', 'true') === 'true',
         logging:
           configService.get<string>('NODE_ENV') === 'development' ? ['error', 'warn'] : ['error'],
       }),

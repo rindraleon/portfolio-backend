@@ -79,7 +79,9 @@ Consulter `.env.example` pour la liste complète des variables (PostgreSQL, JWT,
 | `npm run test:e2e` | Exécute les tests E2E contre PostgreSQL |
 | `npm run migration:run` | Applique les migrations TypeORM en attente |
 | `npm run migration:revert` | Annule la dernière migration |
-| `npm run seed` | Initialise l’admin et les données initiales (idempotent) |
+| `npm run seed` | Initialise l’admin (dev/test) et les données de démonstration (idempotent) |
+| `npm run create-admin` | Crée l’administrateur de production (mot de passe saisi de façon masquée) |
+| `npm run create-admin:prod` | Même chose depuis l’image buildée (`node dist/database/create-admin.js`) |
 
 ## Documentation API (Swagger)
 
@@ -93,4 +95,10 @@ Une fois démarré :
 
 1. Définir `NODE_ENV=production`, `COOKIE_SECURE=true`, `STORAGE_DRIVER=minio`, des secrets JWT aléatoires (≥ 32 caractères) et des identifiants PostgreSQL/SMTP/MinIO dédiés.
 2. Exécuter `npm run migration:run` avant le démarrage du conteneur.
-3. Construire et lancer via `Dockerfile` (`docker build -t portfolio-backend .`).
+3. Créer le premier administrateur sans passer par le seed :
+   - depuis les sources : `npm run create-admin`
+   - depuis l’image buildée : `npm run create-admin:prod`
+   - le mot de passe est demandé de façon masquée (pas de secret dans `.env` ni dans l’historique)
+   - ajouter `--reset-password` pour changer le mot de passe d’un admin existant
+4. Ne pas lancer `npm run seed` en production : il crée des données de démonstration et, par défaut, n’y injecte plus d’admin.
+5. Construire et lancer via `Dockerfile` (`docker build -t portfolio-backend .`).

@@ -22,7 +22,9 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
-    "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts"
+    "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
+    "create-admin": "ts-node -r tsconfig-paths/register src/database/create-admin.ts",
+    "create-admin:prod": "node dist/database/create-admin.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

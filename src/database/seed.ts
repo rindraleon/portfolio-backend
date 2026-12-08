@@ -14,6 +14,7 @@ import { User } from '../users/entities/user.entity';
 
 async function seed(): Promise<void> {
   await dataSource.initialize();
+  await dataSource.runMigrations();
 
   const userRepo = dataSource.getRepository(User);
   const categoryRepo = dataSource.getRepository(Category);
@@ -25,24 +26,33 @@ async function seed(): Promise<void> {
   const profileRepo = dataSource.getRepository(Profile);
   const settingRepo = dataSource.getRepository(SiteSetting);
 
-  // 1. Administrateur initial
-  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@rindraleon.dev').toLowerCase();
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'AdminPortfolio!2026';
-  const adminName = process.env.SEED_ADMIN_NAME || 'Rindra Léon';
+  // 1. Administrateur initial (développement / tests uniquement)
+  const isProduction = process.env.NODE_ENV === 'production';
+  const allowSeedAdmin = !isProduction || process.env.SEED_ADMIN_ENABLED === 'true';
 
-  const existingAdmin = await userRepo.findOne({ where: { email: adminEmail } });
-  if (!existingAdmin) {
-    const hash = await bcrypt.hash(adminPassword, 12);
-    await userRepo.save(
-      userRepo.create({
-        email: adminEmail,
-        fullName: adminName,
-        passwordHash: hash,
-        role: UserRole.ADMIN,
-        isActive: true,
-      }),
+  if (allowSeedAdmin) {
+    const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@rindraleon.dev').toLowerCase();
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'AdminPortfolio!2026';
+    const adminName = process.env.SEED_ADMIN_NAME || 'Rindra Léon';
+
+    const existingAdmin = await userRepo.findOne({ where: { email: adminEmail } });
+    if (!existingAdmin) {
+      const hash = await bcrypt.hash(adminPassword, 12);
+      await userRepo.save(
+        userRepo.create({
+          email: adminEmail,
+          fullName: adminName,
+          passwordHash: hash,
+          role: UserRole.ADMIN,
+          isActive: true,
+        }),
+      );
+      console.log(`Admin créé : ${adminEmail}`);
+    }
+  } else {
+    console.log(
+      'Création de l’administrateur ignorée (NODE_ENV=production). Utilisez `npm run create-admin`.',
     );
-    console.log(`Admin créé : ${adminEmail}`);
   }
 
   // 2. Catégories

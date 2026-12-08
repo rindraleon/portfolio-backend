@@ -1,5 +1,7 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
+import { DATABASE_ENTITIES } from './entities';
+import { DATABASE_MIGRATIONS } from './migrations';
 
 export default new DataSource({
   type: 'postgres',
@@ -9,7 +11,7 @@ export default new DataSource({
   password: process.env.POSTGRES_PASSWORD ?? 'portfolio_secret_dev',
   database: process.env.POSTGRES_DB ?? 'portfolio_db',
   ssl: process.env.POSTGRES_SSL === 'true' ? { rejectUnauthorized: false } : false,
-  entities: [__dirname + '/../**/*.entity.{js,ts}'],
-  migrations: [__dirname + '/migrations/*.{js,ts}'],
+  entities: DATABASE_ENTITIES,
+  migrations: DATABASE_MIGRATIONS,
   synchronize: false,
 });
