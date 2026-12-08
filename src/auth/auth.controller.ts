@@ -62,7 +62,9 @@ export class AuthController {
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiMessage('Compte administrateur créé')
-  @ApiOperation({ summary: 'Créer le premier compte administrateur (uniquement si aucun utilisateur)' })
+  @ApiOperation({
+    summary: 'Créer le premier compte administrateur (uniquement si aucun utilisateur)',
+  })
   async register(
     @Body() dto: RegisterDto,
     @Req() req: Request,
@@ -123,23 +125,21 @@ export class AuthController {
     };
   }
 
+  @Public()
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth(API_BEARER_AUTH_NAME)
   @ApiMessage('Déconnexion effectuée')
   @ApiOperation({ summary: 'Révoquer le refresh token et fermer la session' })
-  async logout(
-    @CurrentUser() user: AuthenticatedUser,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
+    const token = cookies[REFRESH_COOKIE_NAME] ?? '';
     res.clearCookie(REFRESH_COOKIE_NAME, {
       httpOnly: true,
       sameSite: this.cookieSecure ? 'none' : 'lax',
       secure: this.cookieSecure,
       path: '/',
     });
-    return this.authService.logout(user, req.ip);
+    return this.authService.logout(token, req.ip);
   }
 
   @Get('me')
