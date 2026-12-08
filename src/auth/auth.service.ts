@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -9,7 +15,13 @@ import { AuthenticatedUser } from '../common/interfaces/api-response.interface';
 import { MailService } from '../mail/mail.service';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto } from './dto/auth.dto';
+import {
+  ChangePasswordDto,
+  ForgotPasswordDto,
+  LoginDto,
+  RegisterDto,
+  ResetPasswordDto,
+} from './dto/auth.dto';
 import { JwtPayload } from './jwt.strategy';
 
 export interface AuthTokensResponse {
@@ -139,16 +151,37 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
-  async logout(actor: AuthenticatedUser, ipAddress?: string): Promise<{ loggedOut: boolean }> {
-    await this.usersService.setRefreshTokenHash(actor.id, null);
-    await this.activityLogs.log({
-      user: actor,
-      action: 'LOGOUT',
-      entityType: 'AUTH',
-      entityId: actor.id,
-      description: `Déconnexion de ${actor.email}`,
-      ipAddress: ipAddress ?? null,
-    });
+  async logout(refreshToken?: string, ipAddress?: string): Promise<{ loggedOut: boolean }> {
+    if (!refreshToken) {
+      return { loggedOut: true };
+    }
+
+    try {
+      const payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
+        secret: this.refreshSecret,
+        ignoreExpiration: true,
+      });
+      const user = await this.usersService.findByIdWithSecrets(payload.sub);
+      if (user) {
+        await this.usersService.setRefreshTokenHash(user.id, null);
+        await this.activityLogs.log({
+          user: {
+            id: user.id,
+            email: user.email,
+            fullName: user.fullName,
+            role: user.role,
+          },
+          action: 'LOGOUT',
+          entityType: 'AUTH',
+          entityId: user.id,
+          description: `Déconnexion de ${user.email}`,
+          ipAddress: ipAddress ?? null,
+        });
+      }
+    } catch {
+      // Jeton déjà expiré ou invalide : rien à révoquer côté serveur.
+    }
+
     return { loggedOut: true };
   }
 
@@ -226,10 +259,15 @@ export class AuthService {
     });
 
     if (!mailResult.success) {
-      this.logger.warn(`Envoi du mail de réinitialisation échoué pour ${user.email}: ${mailResult.error ?? 'inconnu'}`);
-      const isProduction = this.configService.get<string>('NODE_ENV', 'development') === 'production';
+      this.logger.warn(
+        `Envoi du mail de réinitialisation échoué pour ${user.email}: ${mailResult.error ?? 'inconnu'}`,
+      );
+      const isProduction =
+        this.configService.get<string>('NODE_ENV', 'development') === 'production';
       if (!isProduction) {
-        this.logger.warn(`SMTP inactif (dev) — lien de réinitialisation pour ${user.email} : ${resetUrl}`);
+        this.logger.warn(
+          `SMTP inactif (dev) — lien de réinitialisation pour ${user.email} : ${resetUrl}`,
+        );
         return { message: genericMessage, devResetUrl: resetUrl };
       }
       throw new BadRequestException(
