@@ -63,11 +63,20 @@ export class MediaController {
     @Param('filename') filename: string,
     @Res() res: Response,
   ) {
-    const { buffer, mimeType } = await this.mediaService.getFileStream(folder, filename);
+    const { stream, mimeType, contentLength } = await this.mediaService.getFileStream(
+      folder,
+      filename,
+    );
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.send(buffer);
+    res.setHeader('Content-Disposition', 'inline');
+    if (contentLength !== undefined) res.setHeader('Content-Length', contentLength);
+    stream.on('error', () => {
+      res.destroy();
+    });
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
   }
 
   @Delete(':id')
